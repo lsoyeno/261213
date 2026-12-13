@@ -1,0 +1,49 @@
+## A. 표정 프리셋 → 6-class 분류 / VA 사분면
+PASS  neutral  → neutral (p=0.758), V=0.10 A=-0.09, Q4
+PASS  joy      → joy (p=1.000), V=0.75 A=0.45, Q1
+PASS  sad      → sad (p=1.000), V=-0.70 A=-0.45, Q3
+PASS  surprise → surprise (p=1.000), V=0.15 A=0.80, Q1
+PASS  anger    → anger (p=1.000), V=-0.55 A=0.75, Q2
+PASS  fear     → fear (p=1.000), V=-0.65 A=0.45, Q2
+## B. 강도별 미소(부분 표정) 확률 변화
+      smile Δ=0.05 → joy 10.7%, neutral 75.1%
+      smile Δ=0.10 → joy 21.6%, neutral 68.4%
+      smile Δ=0.20 → joy 58.8%, neutral 37.5%
+      smile Δ=0.30 → joy 87.8%, neutral 11.3%
+      smile Δ=0.50 → joy 99.4%, neutral 0.5%
+## C. 기준선 보정 효과 (평소 미간이 찌푸려진 얼굴 browDown=0.35)
+PASS  보정 전 anger 84% → 보정 후 neutral 76%
+## D. 한국어 텍스트 정서 분석
+PASS  "요즘 너무 지치고 우울해" → V=-0.91 A=-0.69 conf=0.95 [우울,지치]
+PASS  "나 완전 괜찮아, 아무렇지 않아" → V=0.59 A=-0.19 conf=0.95 [아무렇지 않,괜찮]
+PASS  "내일 발표라 너무 긴장돼" → V=-0.56 A=0.94 conf=0.70 [긴장]
+PASS  "드디어 과제 다 끝냈어!" → V=0.60 A=0.45 conf=0.70 [끝냈]
+PASS  "괜찮지 않아" → V=-0.30 A=-0.05 conf=0.70 [괜찮¬]
+PASS  "안 좋아" → V=-0.36 A=0.15 conf=0.70 [좋아¬]
+PASS  "힘들지 않아" → V=0.42 A=0.05 conf=0.70 [힘들¬]
+PASS  "시험 완전 망했어 최악이야" → V=-1.00 A=0.63 conf=0.95 [망했,최악]
+PASS  "합격했어 너무 행복해" → V=1.00 A=0.69 conf=0.95 [행복,합격]
+PASS  "오늘 점심은 김밥" → V=0.00 A=0.00 conf=0.00 []
+## E. 언어-비언어 불일치 탐지
+PASS  표정 sad(V=-0.70) + "나 완전 괜찮아, 아무렇지 않아" → masking (ΔV=1.29)
+PASS  표정 joy(V=0.75) + "요즘 너무 지치고 우울해" → smiling (ΔV=-1.66)
+PASS  표정 sad(V=-0.70) + "요즘 너무 지치고 우울해" → congruent (ΔV=-0.21)
+PASS  표정 joy(V=0.75) + "드디어 과제 다 끝냈어!" → congruent (ΔV=-0.15)
+PASS  표정 neutral(V=0.10) + "나 완전 괜찮아, 아무렇지 않아" → congruent (ΔV=0.49)
+PASS  표정 anger(V=-0.55) + "괜찮아" → masking (ΔV=1.05)
+PASS  표정 sad(V=-0.70) + "오늘 점심은 김밥" → no-text-affect
+## F. 페르소나 선택
+PASS  V=-0.6 A=-0.4 inc=false crisis=false → comfort
+PASS  V=-0.5 A=0.6 inc=false crisis=false → coach
+PASS  V=0.7 A=0.4 inc=false crisis=false → resonate
+PASS  V=0 A=-0.4 inc=false crisis=false → energize
+PASS  V=0.2 A=-0.2 inc=false crisis=false → companion
+PASS  V=0.2 A=-0.2 inc=true crisis=false → deep
+PASS  V=0.5 A=0.3 inc=false crisis=true → safety
+## G. 위기 표현 감지
+PASS  "그냥 사라지고 싶어" → true
+PASS  "죽고 싶다" → true
+PASS  "시험 때문에 죽겠다 ㅋㅋ" → false
+PASS  "너무 피곤해" → false
+
+결과: 35 PASS / 0 FAIL (총 35)
