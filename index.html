@@ -660,35 +660,72 @@ const video = $('#video'), overlay = $('#overlay'), octx = overlay.getContext('2
 
 async function ensureLandmarker() {
   if (landmarker) return;
-  ML = await import(MP_URL);
+  let mod;
+  try { mod = await import(`${MP_URL}/vision_bundle.mjs`); }      // ESM 번들을 명시적으로 로드
+  catch (e) { console.warn('vision_bundle.mjs 로드 실패, 기본 경로 재시도', e); mod = await import(MP_URL); }
+  ML = mod.FilesetResolver ? mod : (mod.default || mod);
+  if (!ML.FilesetResolver) throw new Error('MediaPipe 모듈 형식을 인식하지 못함');
   const fileset = await ML.FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
   const opts = d => ({ baseOptions:{ modelAssetPath:MODEL_URL, delegate:d }, outputFaceBlendshapes:true, runningMode:'VIDEO', numFaces:1 });
   try { landmarker = await ML.FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
-  catch (e) { landmarker = await ML.FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
+  catch (e) { console.warn('GPU 델리게이트 실패 → CPU', e); landmarker = await ML.FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
+}
+
+function camErrorMessage(e) {
+  const n = e && e.name;
+  if (!window.isSecureContext) return '보안 연결이 아니라 카메라를 쓸 수 없어요. GitHub Pages(https://) 주소나 http://localhost 로 열어주세요.';
+  if (n === 'NotAllowedError' || n === 'SecurityError') return '카메라 권한이 차단되어 있어요. 주소창 왼쪽 자물쇠(🔒) → 카메라 → 허용으로 바꾼 뒤 새로고침해 주세요.';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return '사용할 수 있는 카메라를 찾지 못했어요. 웹캠 연결을 확인해 주세요.';
+  if (n === 'NotReadableError' || n === 'AbortError') return '다른 프로그램(줌·팀즈·카메라 앱·다른 탭)이 카메라를 쓰고 있어요. 그 프로그램을 끄고 다시 눌러주세요.';
+  return `카메라를 켤 수 없어요 (${n || ''} ${e && e.message ? e.message : ''})`;
+}
+const PLACEHOLDER_HTML = document.getElementById('placeholder').innerHTML;
+function showStageMsg(title, msg) {
+  const ph = $('#placeholder'); ph.style.display = '';
+  ph.innerHTML = `<div><b>${escapeHtml(title)}</b>${escapeHtml(msg)}</div>`;
 }
 
 async function startWebcam() {
-  $('#camBtn').disabled = true; $('#hudMode').textContent = '모델 로딩 중…';
-  try { await ensureLandmarker(); }
-  catch (e) { console.error(e); toast('MediaPipe 모델을 불러오지 못했어요(인터넷 연결 확인). 시뮬레이션 모드로 전환합니다.', 4000); $('#camBtn').disabled = false; startSim(); return; }
+  if (S.mode === 'sim') { S.mode = 'idle'; $('#simBtn').classList.remove('on'); octx.clearRect(0, 0, overlay.width, overlay.height); }
+  $('#camBtn').disabled = true; $('#hudMode').textContent = '카메라 연결 중…';
+  // 1) 카메라를 먼저 켠다 (모델 로딩 실패와 무관하게 영상은 보이도록)
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:640}, height:{ideal:480}, facingMode:'user' }, audio:false });
-  } catch (e) { toast('카메라 권한이 거부되었거나 사용할 수 없어요. 시뮬레이션 모드로 체험해 보세요.', 4000); $('#camBtn').disabled = false; $('#hudMode').textContent = '대기 중'; return; }
-  video.srcObject = stream; await video.play();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('mediaDevices 없음'), { name:'InsecureContext' });
+    try { stream = await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:640}, height:{ideal:480}, facingMode:'user' }, audio:false }); }
+    catch (e) { if (e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({ video:true, audio:false }); else throw e; }
+  } catch (e) {
+    console.error(e); const m = camErrorMessage(e);
+    toast(m, 6000); showStageMsg('카메라를 켜지 못했어요', m);
+    $('#camBtn').disabled = false; $('#hudMode').textContent = '대기 중'; return;
+  }
+  video.srcObject = stream;
+  try { await video.play(); } catch (e) { console.warn(e); }
+  if (!video.videoWidth) await new Promise(r => video.addEventListener('loadedmetadata', r, { once:true }));
   overlay.width = video.videoWidth || 640; overlay.height = video.videoHeight || 480;
-  S.mode = 'webcam'; S.baseline = null; updateCalibBadge();
   $('#stage').classList.add('cam'); $('#placeholder').style.display = 'none';
   $('#camBtn').disabled = false; $('#camBtn').innerHTML = '■ 웹캠 중지';
-  $('#hudMode').textContent = '실시간 웹캠 + 478 랜드마크';
   setPresetActive(null);
+  // 2) 얼굴 인식 모델 로딩
+  $('#hudMode').textContent = '얼굴 인식 모델 로딩 중…';
+  try { await ensureLandmarker(); }
+  catch (e) {
+    console.error('MediaPipe 로드 실패', e);
+    $('#hudMode').textContent = '카메라 ON · 모델 로드 실패';
+    toast('카메라는 켜졌지만 얼굴 인식 모델(MediaPipe)을 불러오지 못했어요. 인터넷 연결·광고차단 확장 프로그램을 확인하고 새로고침해 주세요. 오류: ' + (e && e.message ? e.message : e), 8000);
+    return;
+  }
+  if (!stream) return; // 로딩 중 사용자가 중지한 경우
+  S.mode = 'webcam'; S.baseline = null; updateCalibBadge(); lastVideoTime = -1;
+  $('#hudMode').textContent = '실시간 웹캠 + 478 랜드마크';
   logEvent('webcam', '📷 웹캠 시작');
   toast('무표정으로 정면을 본 상태에서 ‘기준선 보정’을 눌러주세요 (정확도 향상).', 4000);
 }
 function stopWebcam() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; video.srcObject = null; $('#stage').classList.remove('cam');
-  $('#camBtn').innerHTML = '📷 웹캠 시작';
-  if (S.mode === 'webcam') { S.mode = 'idle'; $('#placeholder').style.display = ''; $('#hudMode').textContent = '대기 중'; octx.clearRect(0,0,overlay.width,overlay.height); }
+  $('#camBtn').innerHTML = '📷 웹캠 시작'; $('#hudMode').textContent = '대기 중';
+  if (S.mode !== 'sim') { S.mode = 'idle'; $('#placeholder').style.display = ''; octx.clearRect(0,0,overlay.width,overlay.height); }
+  $('#placeholder').innerHTML = PLACEHOLDER_HTML;
 }
 
 function processWebcam(now) {
@@ -754,7 +791,7 @@ function simTarget() {
   return out;
 }
 function startSim() {
-  if (S.mode === 'webcam') stopWebcam();
+  if (stream) stopWebcam();
   S.mode = 'sim'; S.baseline = null; updateCalibBadge();
   if (!S.sim.cur.jawOpen) for (const k of BS_USED) S.sim.cur[k] = 0.02;
   overlay.width = 640; overlay.height = 480;
@@ -1416,7 +1453,7 @@ async function startBreath() {
 /* ===================================================================== */
 /*  Wiring                                                               */
 /* ===================================================================== */
-$('#camBtn').onclick = () => (S.mode === 'webcam' ? stopWebcam() : startWebcam());
+$('#camBtn').onclick = () => (stream ? stopWebcam() : startWebcam());
 $('#simBtn').onclick = () => { if (S.mode === 'sim') { S.mode = 'idle'; $('#simBtn').classList.remove('on'); $('#placeholder').style.display = ''; $('#hudMode').textContent = '대기 중'; octx.clearRect(0, 0, 640, 480); setPresetActive(null); } else startSim(); };
 $('#calibBtn').onclick = () => {
   if (S.mode === 'idle') { toast('먼저 웹캠 또는 시뮬레이션을 시작해 주세요.'); return; }
@@ -1487,11 +1524,14 @@ else {
   if (!DEMO && !sessionStorage.getItem('mg.ack')) $('#introModal').classList.add('show');
   if (DEMO) startSim();
   let frames = 0, fpsT = performance.now();
+  let loopErr = 0;
   function loop(now) {
-    const did = S.mode === 'webcam' ? processWebcam(now) : S.mode === 'sim' ? (processSim(now), true) : false;
-    if (did) frames++; if (now - fpsT >= 1000) { S.fps = frames; frames = 0; fpsT = now; }
-    if (now - lastUi > 100) { lastUi = now; refreshUI(); drawVA(); }
-    requestAnimationFrame(loop);
+    requestAnimationFrame(loop);               // 예외가 나도 루프가 멈추지 않도록 먼저 예약
+    try {
+      const did = S.mode === 'webcam' ? processWebcam(now) : S.mode === 'sim' ? (processSim(now), true) : false;
+      if (did) frames++; if (now - fpsT >= 1000) { S.fps = frames; frames = 0; fpsT = now; }
+      if (now - lastUi > 100) { lastUi = now; refreshUI(); drawVA(); }
+    } catch (e) { if (loopErr++ < 5) console.error('frame error', e); }
   }
   requestAnimationFrame(loop);
   setInterval(() => { tickTimeline(); drawTimeline(); }, 1000);
